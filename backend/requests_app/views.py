@@ -1,15 +1,23 @@
+from urllib.parse import urlencode
+
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.core.exceptions import ValidationError
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
 from django.http import Http404
 from django.shortcuts import redirect, render
 from django.views.decorators.http import require_POST
 
-from .forms import CommentForm, ServiceRequestForm
+from .forms import AssignmentForm, CommentForm, ResolutionForm, ServiceRequestForm
 from .models import ServiceRequest
-from .selectors import service_request_filter, service_request_get
-from .services import comment_create, service_request_create, service_request_update
+from .selectors import service_request_filter, service_request_get, service_request_summary
+from .services import (
+    comment_create,
+    service_request_assign,
+    service_request_create,
+    service_request_resolve,
+    service_request_update,
+)
 
 
 @login_required
@@ -21,6 +29,8 @@ def request_list(request):
     return render(request, "requests_app/request_list.html", {
         "page_obj": page_obj, "status_choices": ServiceRequest.Status.choices,
         "selected_status": status, "query": query,
+        "summary": service_request_summary(user=request.user),
+        "querystring": urlencode({k: v for k, v in (("q", query), ("status", status)) if v}),
     })
 
 
@@ -31,11 +41,19 @@ def request_detail(request, request_id):
     except ServiceRequest.DoesNotExist as exc:
         raise Http404("Service request not found.") from exc
     comments = item.comments.select_related("author").order_by("created_at")
-    # CHANGED: hide internal staff comments from requesters 
     if not request.user.is_staff:
         comments = comments.filter(is_internal=False)
+    work_order = getattr(item, "work_order", None)
+    can_resolve = (
+        work_order is not None
+        and item.status in (ServiceRequest.Status.ASSIGNED, ServiceRequest.Status.IN_PROGRESS)
+        and (request.user.is_staff or work_order.technician_id == request.user.id)
+    )
     return render(request, "requests_app/request_detail.html", {
         "item": item, "comments": comments, "comment_form": CommentForm(),
+        "assignment_form": AssignmentForm() if request.user.is_staff else None,
+        "resolution_form": ResolutionForm() if can_resolve else None,
+        "work_order": work_order,
     })
 
 
@@ -82,4 +100,50 @@ def comment_add(request, request_id):
         messages.success(request, "Comment added.")
     else:
         messages.error(request, "Enter at least 3 characters.")
+    return redirect("requests:detail", request_id=item.id)
+
+
+@require_POST
+@login_required
+def request_assign(request, request_id):
+    if not request.user.is_staff:
+        raise PermissionDenied("Staff access is required.")
+    try:
+        item = service_request_get(user=request.user, request_id=request_id)
+    except ServiceRequest.DoesNotExist as exc:
+        raise Http404("Service request not found.") from exc
+    form = AssignmentForm(request.POST)
+    if form.is_valid():
+        try:
+            service_request_assign(
+                item=item, technician=form.cleaned_data["technician"], actor=request.user
+            )
+        except ValidationError as exc:
+            messages.error(request, " ".join(exc.messages))
+        else:
+            messages.success(request, "Technician assigned.")
+    else:
+        messages.error(request, "Choose a valid technician.")
+    return redirect("requests:detail", request_id=item.id)
+
+
+@require_POST
+@login_required
+def request_resolve(request, request_id):
+    try:
+        item = service_request_get(user=request.user, request_id=request_id)
+    except ServiceRequest.DoesNotExist as exc:
+        raise Http404("Service request not found.") from exc
+    form = ResolutionForm(request.POST)
+    if form.is_valid():
+        try:
+            service_request_resolve(
+                item=item, actor=request.user, work_notes=form.cleaned_data["work_notes"]
+            )
+        except ValidationError as exc:
+            messages.error(request, " ".join(exc.messages))
+        else:
+            messages.success(request, "Request resolved.")
+    else:
+        messages.error(request, "Work notes are required.")
     return redirect("requests:detail", request_id=item.id)

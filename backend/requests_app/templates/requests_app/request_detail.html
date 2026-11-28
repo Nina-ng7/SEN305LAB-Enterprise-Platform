@@ -5,14 +5,31 @@
 <h1>{{ item.title }}</h1>
 <dl class="request-meta">
   <dt>Status</dt><dd>{{ item.get_status_display }}</dd>
-  {# CHANGED: priority is a number in your model #}
   <dt>Priority</dt><dd>{{ item.priority }}</dd>
   <dt>Category</dt><dd>{{ item.category }}</dd>
   <dt>Location</dt><dd>{{ item.location }}</dd>
   <dt>Requester</dt><dd>{{ item.requester.username }}</dd>
+  {% if work_order %}<dt>Technician</dt><dd>{{ work_order.technician.username }}</dd>{% endif %}
 </dl>
 <h2>Description</h2><p>{{ item.description|linebreaksbr }}</p>
+{% if item.resolved_at %}
+<h2>Resolution</h2>
+<p>Resolved on {{ item.resolved_at|date:"d M Y H:i" }}</p>
+<p>{{ item.resolution_summary|linebreaksbr }}</p>
+{% endif %}
 <p><a class="button" href="{% url 'requests:update' item.id %}">Edit request</a></p>
+{% if assignment_form %}
+<h2>Assign technician</h2>
+<form method="post" action="{% url 'requests:assign' item.id %}">
+  {% csrf_token %}{{ assignment_form.as_p }}<button type="submit">Assign</button>
+</form>
+{% endif %}
+{% if resolution_form %}
+<h2>Resolve request</h2>
+<form method="post" action="{% url 'requests:resolve' item.id %}">
+  {% csrf_token %}{{ resolution_form.as_p }}<button type="submit">Mark resolved</button>
+</form>
+{% endif %}
 <h2>Comments</h2>
 {% for comment in comments %}
 <article class="comment">

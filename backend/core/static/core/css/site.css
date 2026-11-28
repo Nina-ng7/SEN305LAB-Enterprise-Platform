@@ -17,3 +17,4 @@ main { max-width: 60rem; margin: 1.5rem auto; padding: 0 1rem; }
 .message.error, .error { color: #8a1c1c; }
 .nav-form { display: inline; }
 .nav-form button { background: none; border: 0; color: #fff; text-decoration: underline; cursor: pointer; }
+.summary { display: flex; gap: 1.5rem; list-style: none; padding: 0; margin: 1rem 0; }

@@ -28,3 +28,13 @@ def service_request_filter(*, user, status="", query=""):
 
 def service_request_get(*, user, request_id):
     return service_request_list(user=user).get(id=request_id)
+
+def service_request_summary(*, user):
+    queryset = ServiceRequest.objects.all()
+    if not user.is_staff:
+        queryset = queryset.filter(requester=user)
+    return queryset.aggregate(
+        open=Count("id", filter=Q(status=ServiceRequest.Status.OPEN)),
+        assigned=Count("id", filter=Q(status=ServiceRequest.Status.ASSIGNED)),
+        resolved=Count("id", filter=Q(status=ServiceRequest.Status.RESOLVED)),
+    )
